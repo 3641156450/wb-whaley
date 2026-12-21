@@ -38,16 +38,19 @@ python selftest_overlay.py
 
 启动悬浮条：
 
+先进入本目录（下面命令都用相对路径，避免长路径粘贴时被终端折行截断）：
+
 ```powershell
-$root = "<本目录绝对路径>"
-powershell -ExecutionPolicy Bypass -File "$root\companion\build-overlay.ps1"
-python "$root\runtime\overlay_state.py"
+cd "<本目录绝对路径>"
+powershell -ExecutionPolicy Bypass -File .\companion\build-overlay.ps1
+python .\runtime\overlay_state.py
 ```
 
-另开一个窗口，直接启动即可（不传参数时默认读 `%USERPROFILE%\.workbuddy\desktop-mcp\overlay.json`，与 `overlay_state.py` 的默认输出路径一致）：
+另开一个窗口，进入同一目录后直接启动即可（不传参数时默认读 `%USERPROFILE%\.workbuddy\desktop-mcp\overlay.json`，与 `overlay_state.py` 的默认输出路径一致）：
 
 ```powershell
-& "$root\companion\WorkBuddyOverlay.exe"
+cd "<本目录绝对路径>"
+& .\companion\WorkBuddyOverlay.exe
 ```
 
 若 `overlay_state.py` 用了 `--state-dir <目录>`，则把该目录下的 `overlay.json` 完整路径作为第一个参数传给 exe。
