@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -17,6 +18,17 @@ namespace VoicePilotOverlay
     internal static class Native
     {
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+        public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     }
 
     internal sealed class QuestionOption
@@ -92,6 +104,9 @@ namespace VoicePilotOverlay
     {
         private const int TopGap = 0;
         private const int BarHeight = 90;
+        private const string CommandHint = "输入指令，回车发给 WorkBuddy…";
+        private static readonly Color CommandHintColor = Color.FromArgb(140, 152, 170);
+        private static readonly Color CommandTextColor = Color.FromArgb(25, 37, 57);
         private const int NormalWidth = 724;
         private const int QuestionWidth = 820;
         private const int ApprovalWidth = 540;
@@ -105,6 +120,8 @@ namespace VoicePilotOverlay
         private readonly object gate = new object();
         private readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
         private readonly System.Windows.Forms.Timer animTimer;
+        private readonly TextBox commandBox;
+        private readonly ContextMenuStrip menu;
         private readonly TextBox answerBox;
         private readonly Button approveButton;
         private readonly Button denyButton;
@@ -142,6 +159,13 @@ namespace VoicePilotOverlay
         private DateTime lastInterruptAt = DateTime.MinValue;
         private int regionWidth = -1;
         private int regionHeight = -1;
+        private string commandNotice = "";
+        private DateTime commandNoticeAt = DateTime.MinValue;
+        private bool dragging;
+        private bool suppressClick;
+        private bool positionInitialized;
+        private Point dragStart;
+        private Point dragOrigin;
 
         private readonly Font textFont = new Font("Microsoft YaHei UI", 11f, FontStyle.Regular, GraphicsUnit.Point);
         private readonly Font statusFont = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Regular, GraphicsUnit.Point);
@@ -180,6 +204,48 @@ namespace VoicePilotOverlay
             DoubleBuffered = true;
             Text = "WorkBuddy Desktop";
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+
+            commandBox = new TextBox();
+            commandBox.BorderStyle = BorderStyle.None;
+            commandBox.BackColor = Color.FromArgb(245, 249, 255);
+            commandBox.ForeColor = CommandHintColor;
+            commandBox.Font = textFont;
+            commandBox.Text = CommandHint;
+            commandBox.Visible = false;
+            commandBox.TabIndex = 0;
+            commandBox.GotFocus += delegate(object sender, EventArgs e)
+            {
+                if (commandBox.Text == CommandHint)
+                {
+                    commandBox.Text = "";
+                    commandBox.ForeColor = CommandTextColor;
+                }
+            };
+            commandBox.LostFocus += delegate(object sender, EventArgs e)
+            {
+                if (commandBox.Text.Length == 0)
+                {
+                    commandBox.Text = CommandHint;
+                    commandBox.ForeColor = CommandHintColor;
+                }
+            };
+            commandBox.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter && !e.Alt && !e.Control && !e.Shift)
+                {
+                    e.SuppressKeyPress = true;
+                    SubmitCommand();
+                }
+            };
+            Controls.Add(commandBox);
+
+            menu = new ContextMenuStrip();
+            menu.Items.Add("归位", null, delegate
+            {
+                positionInitialized = false;
+                ApplyUi();
+            });
+            menu.Items.Add("退出", null, delegate { Close(); });
 
             answerBox = new TextBox();
             answerBox.BorderStyle = BorderStyle.None;
@@ -235,6 +301,8 @@ namespace VoicePilotOverlay
             if (disposing)
             {
                 animTimer.Dispose();
+                menu.Dispose();
+                commandBox.Dispose();
                 answerBox.Dispose();
                 rememberBox.Dispose();
                 approveButton.Dispose();
@@ -477,21 +545,28 @@ namespace VoicePilotOverlay
                 Height = targetHeight;
             }
             UpdateWindowRegion(false);
+            commandBox.Bounds = new Rectangle(98, TopGap + 38, Math.Max(80, Width - 212), 32);
+            commandBox.Visible = show && uiQuestion == null && approvalLayout == null;
             if (layout != null && uiQuestion.AllowCustom) answerBox.Bounds = layout.InputBoxRect;
             answerBox.Visible = layout != null && uiQuestion.AllowCustom;
             UpdateApprovalControls();
 
             if (show)
             {
-                int y = area.Top + (uiQuestion != null ? 8 : 14);
-                int x = area.Left + (area.Width - Width) / 2;
-                if (Location.X != x || Location.Y != y) Location = new Point(x, y);
+                if (!positionInitialized)
+                {
+                    int y = area.Top + (uiQuestion != null ? 8 : 14);
+                    int x = area.Left + (area.Width - Width) / 2;
+                    Location = new Point(x, y);
+                    positionInitialized = true;
+                }
                 if (!Visible) Show();
                 TopMost = true;
             }
             else if (Visible)
             {
                 Hide();
+                commandBox.Visible = false;
                 answerBox.Visible = false;
             }
             Invalidate();
@@ -782,6 +857,86 @@ namespace VoicePilotOverlay
             return CanInterruptViaStatus() && StatusHitRect().Contains(point);
         }
 
+        private static IntPtr FindWorkBuddyWindow()
+        {
+            IntPtr found = IntPtr.Zero;
+            Native.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+            {
+                if (!Native.IsWindowVisible(hWnd)) return true;
+                StringBuilder sb = new StringBuilder(256);
+                Native.GetWindowText(hWnd, sb, sb.Capacity);
+                if (sb.ToString().IndexOf("WorkBuddy", StringComparison.OrdinalIgnoreCase) < 0) return true;
+                uint pid;
+                Native.GetWindowThreadProcessId(hWnd, out pid);
+                try
+                {
+                    string proc = Process.GetProcessById((int)pid).ProcessName;
+                    if (proc.IndexOf("WorkBuddy", StringComparison.OrdinalIgnoreCase) < 0) return true;
+                }
+                catch { return true; }
+                found = hWnd;
+                return false;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        private static bool ActivateWindow(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero) return false;
+            Native.ShowWindow(hWnd, 9);
+            uint dummy;
+            uint targetThread = Native.GetWindowThreadProcessId(hWnd, out dummy);
+            uint currentThread = Native.GetCurrentThreadId();
+            bool attached = false;
+            if (targetThread != currentThread)
+                attached = Native.AttachThreadInput(currentThread, targetThread, true);
+            try
+            {
+                Native.BringWindowToTop(hWnd);
+                Native.SetForegroundWindow(hWnd);
+            }
+            finally
+            {
+                if (attached) Native.AttachThreadInput(currentThread, targetThread, false);
+            }
+            return Native.GetForegroundWindow() == hWnd;
+        }
+
+        private void SubmitCommand()
+        {
+            string cmd = commandBox.Text == CommandHint ? "" : commandBox.Text.Trim();
+            if (cmd.Length == 0) return;
+
+            string stateDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".workbuddy", "desktop-mcp");
+            try
+            {
+                Directory.CreateDirectory(stateDir);
+                File.WriteAllText(Path.Combine(stateDir, "pending_prompt.txt"), cmd, new UTF8Encoding(false));
+            }
+            catch { }
+
+            IntPtr target = FindWorkBuddyWindow();
+            bool sent = false;
+            if (target != IntPtr.Zero && ActivateWindow(target))
+            {
+                try
+                {
+                    Clipboard.SetText(cmd);
+                    Thread.Sleep(80);
+                    SendKeys.SendWait("^v");
+                    Thread.Sleep(120);
+                    SendKeys.SendWait("{ENTER}");
+                    sent = true;
+                }
+                catch { }
+            }
+            commandBox.Text = CommandHint;
+            commandBox.ForeColor = CommandHintColor;
+            commandNotice = sent ? "已送到 WorkBuddy" : "已存 pending_prompt.txt";
+            commandNoticeAt = DateTime.Now;
+            Invalidate();
+        }
+
         private void PostAction(Dictionary<string, object> payload)
         {
             string url, tok;
@@ -835,11 +990,54 @@ namespace VoicePilotOverlay
             });
         }
 
+        private bool CanDragAt(Point point)
+        {
+            if (uiQuestion != null || approvalLayout != null) return false;
+            if (StatusHitRect().Contains(point)) return false;
+            if (commandBox.Visible && commandBox.Bounds.Contains(point)) return false;
+            return true;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Right)
+            {
+                menu.Show(this, e.Location);
+                return;
+            }
+            if (e.Button == MouseButtons.Left && CanDragAt(e.Location))
+            {
+                dragging = true;
+                suppressClick = false;
+                dragStart = e.Location;
+                dragOrigin = Location;
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            dragging = false;
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (dragging)
+            {
+                int dx = e.X - dragStart.X;
+                int dy = e.Y - dragStart.Y;
+                if (Math.Abs(dx) + Math.Abs(dy) > 3)
+                {
+                    Location = new Point(dragOrigin.X + dx, dragOrigin.Y + dy);
+                    suppressClick = true;
+                }
+                Cursor = Cursors.SizeAll;
+                return;
+            }
             base.OnMouseMove(e);
-            bool hot = HitInteractive(e.Location);
-            if (Cursor != (hot ? Cursors.Hand : Cursors.Default)) Cursor = hot ? Cursors.Hand : Cursors.Default;
+            Cursor wanted = HitInteractive(e.Location) ? Cursors.Hand : (CanDragAt(e.Location) ? Cursors.SizeAll : Cursors.Default);
+            if (Cursor != wanted) Cursor = wanted;
             bool overInterrupt = HitStatus(e.Location);
             if (overInterrupt != hoverInterrupt) { hoverInterrupt = overInterrupt; Invalidate(); }
         }
@@ -864,6 +1062,7 @@ namespace VoicePilotOverlay
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
+            if (suppressClick) { suppressClick = false; return; }
             if (e.Button != MouseButtons.Left) return;
             if (HitStatus(e.Location)) { TryInterrupt(); return; }
             if (uiQuestion == null || layout == null) return;
@@ -896,16 +1095,16 @@ namespace VoicePilotOverlay
 
             bool live;
             bool partialActive;
-            string label, body, status;
+            string label, status;
             lock (gate)
             {
                 live = active || connecting;
                 partialActive = partialText.Length > 0;
-                label = statusLabel.Length > 0 ? statusLabel : (connecting ? "正在连接" : "执行中");
-                body = partialActive ? partialText : text;
-                if (body.Length == 0) body = live ? "等待指令…" : "";
+                label = statusLabel.Length > 0 ? statusLabel : (connecting ? "正在连接" : "待机");
                 status = turnStatus;
             }
+            if (commandNotice.Length > 0 && (DateTime.Now - commandNoticeAt).TotalSeconds < 4)
+                label = commandNotice;
 
             using (GraphicsPath path = RoundedRect(new Rectangle(0, TopGap, Width - 1, Height - TopGap - 1), CardRadius))
             using (LinearGradientBrush fill = new LinearGradientBrush(new Rectangle(0, TopGap, Width, Height), Color.FromArgb(255, 255, 255), Color.FromArgb(242, 248, 255), 4f))
@@ -920,7 +1119,6 @@ namespace VoicePilotOverlay
             int y0 = TopGap;
             DrawWhale(g, 25, y0 + 21);
             using (SolidBrush titleBrush = new SolidBrush(partialActive ? Color.FromArgb(45, 112, 224) : Color.FromArgb(113, 127, 148)))
-            using (SolidBrush bodyBrush = new SolidBrush(body == "等待指令…" ? Color.FromArgb(140, 152, 170) : Color.FromArgb(25, 37, 57)))
             {
                 g.DrawString(label, statusFont, titleBrush, 94, y0 + 15);
                 int tick = Environment.TickCount;
@@ -930,11 +1128,16 @@ namespace VoicePilotOverlay
                     using (SolidBrush dot = new SolidBrush(Color.FromArgb(alpha, 60, 130, 235)))
                         g.FillEllipse(dot, 94 + statusLabelWidth(label) + 8 + i * 6, y0 + 21, 3, 3);
                 }
-                using (StringFormat sf = new StringFormat())
+            }
+            if (commandBox.Visible)
+            {
+                Rectangle commandOuter = new Rectangle(90, y0 + 35, Math.Max(88, Width - 198), 38);
+                using (GraphicsPath cp = RoundedRect(commandOuter, 10))
+                using (SolidBrush cf = new SolidBrush(Color.FromArgb(245, 249, 255)))
+                using (Pen cb = new Pen(commandBox.Focused ? Color.FromArgb(82, 143, 239) : Color.FromArgb(207, 223, 244), 1f))
                 {
-                    sf.Trimming = StringTrimming.EllipsisWord;
-                    sf.FormatFlags = StringFormatFlags.LineLimit;
-                    g.DrawString(body, textFont, bodyBrush, new RectangleF(94, y0 + 38, Width - 200, 46), sf);
+                    g.FillPath(cf, cp);
+                    g.DrawPath(cb, cp);
                 }
             }
             if (!partialActive) DrawTurnStatus(g, status, Width - 46, y0 + 47, uiCanInterrupt, hoverInterrupt);
@@ -994,7 +1197,7 @@ namespace VoicePilotOverlay
             using (Pen divider = new Pen(Color.FromArgb(222, 233, 248), 1f))
                 g.DrawLine(divider, ApprovalPixels(22), TopGap + BarHeight, Width - ApprovalPixels(22), TopGap + BarHeight);
 
-            string header = q.Header.Length > 0 ? q.Header : "DSH 需要你的确认";
+            string header = q.Header.Length > 0 ? q.Header : "WorkBuddy 需要你的确认";
             TextRenderer.DrawText(g, header, headerFont, l.HeaderRect, Color.FromArgb(105, 121, 145),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             string counter = q.Index.ToString() + "/" + q.Total.ToString();
@@ -1224,7 +1427,7 @@ namespace VoicePilotOverlay
         {
             try { Native.SetProcessDPIAware(); } catch { }
             bool created;
-            using (Mutex mutex = new Mutex(true, "Local\\DSHVoicePilotWhaleOverlay.V1", out created))
+            using (Mutex mutex = new Mutex(true, "Local\\WorkBuddyDesktopOverlay.V1", out created))
             {
                 if (!created) return;
                 string configPath = args.Length > 0 ? args[0] : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".workbuddy", "desktop-mcp", "overlay.json");
