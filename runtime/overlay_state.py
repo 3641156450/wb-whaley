@@ -21,6 +21,7 @@ import secrets
 import sys
 import threading
 import time
+import urllib.request
 from urllib.parse import urlparse
 
 HOME = os.path.expanduser("~")
@@ -149,19 +150,41 @@ def main():
     ANSWER_FILE = os.path.join(STATE_DIR, "answer.json")
     os.makedirs(STATE_DIR, exist_ok=True)
 
+    # 先清掉上次残留的配置，避免悬浮条读到已失效的旧端口
+    try:
+        os.remove(OVERLAY_CFG)
+    except OSError:
+        pass
+
     token = secrets.token_hex(24)
     server = http.server.ThreadingHTTPServer((args.host, args.port), make_handler(token))
     port = server.server_address[1]
     base_url = "http://%s:%d" % (args.host, port)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(base_url + "/api/voice-pilot/ping", timeout=2) as resp:
+            if not json.loads(resp.read().decode("utf-8")).get("ok"):
+                raise RuntimeError("自检返回异常")
+    except Exception as e:
+        server.shutdown()
+        server.server_close()
+        raise RuntimeError("状态服务自检失败: %s" % e)
+
     atomic_write(OVERLAY_CFG, json.dumps({"baseUrl": base_url, "token": token}, ensure_ascii=False))
-    write_state({"statusLabel": "待机", "active": True, "turnStatus": "done"})
+    write_state({"statusLabel": "待机", "active": True, "turnStatus": "waiting", "canInterrupt": True})
     sys.stderr.write("[overlay_state] %s  overlay.json=%s\n" % (base_url, OVERLAY_CFG))
     try:
-        server.serve_forever()
+        thread.join()
     except KeyboardInterrupt:
         pass
     finally:
+        server.shutdown()
         server.server_close()
+        try:
+            os.remove(OVERLAY_CFG)
+        except OSError:
+            pass
         write_state({"statusLabel": "已退出", "active": False, "canInterrupt": False})
     return 0
 
