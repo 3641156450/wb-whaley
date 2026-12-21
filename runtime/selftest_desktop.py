@@ -65,10 +65,10 @@ def main():
         r = call({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
                   "params": {"name": "click", "arguments": {"x": 10, "y": 10}}})
         assert "stopped" in r["result"]["content"][0]["text"], r
+        assert not os.path.exists(flag), "停止标记应被消费一次后自动清除"
         st = json.load(open(os.path.join(state, "state.json"), encoding="utf-8"))
         assert st["statusLabel"] == "已停止" and st["canInterrupt"] is False, st
-        print("stop gate OK (overlay state synced)")
-        os.remove(flag)
+        print("stop gate OK (consumed once, overlay state synced)")
 
         class PT(ctypes.Structure):
             _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
