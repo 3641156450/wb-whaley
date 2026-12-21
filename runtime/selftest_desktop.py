@@ -65,7 +65,9 @@ def main():
         r = call({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
                   "params": {"name": "click", "arguments": {"x": 10, "y": 10}}})
         assert "stopped" in r["result"]["content"][0]["text"], r
-        print("stop gate OK")
+        st = json.load(open(os.path.join(state, "state.json"), encoding="utf-8"))
+        assert st["statusLabel"] == "已停止" and st["canInterrupt"] is False, st
+        print("stop gate OK (overlay state synced)")
         os.remove(flag)
 
         class PT(ctypes.Structure):
@@ -77,6 +79,9 @@ def main():
         r = call({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
                   "params": {"name": "mouse_move", "arguments": {"x": old.x, "y": old.y}}})
         assert "result" in r and "moved" in r["result"]["content"][0]["text"], r
+        st = json.load(open(os.path.join(state, "state.json"), encoding="utf-8"))
+        assert st["turnStatus"] == "waiting" and st["canInterrupt"] is True, st
+        print("interrupt ring armed after action OK")
         u.SetCursorPos(old.x + 60, old.y + 40)
         time.sleep(0.8)
         r = call({"jsonrpc": "2.0", "id": 8, "method": "tools/call",
@@ -88,7 +93,10 @@ def main():
         r = call({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
                   "params": {"name": "click", "arguments": {"x": 9999, "y": 9999}}})
         assert r["result"]["isError"] is True, r
-        print("input validation OK")
+        r = call({"jsonrpc": "2.0", "id": 10, "method": "tools/call",
+                  "params": {"name": "scroll", "arguments": {"amount": 1, "x": 9999, "y": 9999}}})
+        assert r["result"]["isError"] is True, r
+        print("input validation OK (including scroll coords)")
         proc.stdin.close()
         code = proc.wait(timeout=5)
         print("exit code", code, "| stderr:", proc.stderr.read().strip()[:200])
