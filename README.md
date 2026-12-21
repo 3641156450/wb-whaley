@@ -9,11 +9,11 @@ WorkBuddy 打字控屏版，移植自 [dsh-whaley](https://github.com/liangmiany
 | 路径 | 作用 |
 | --- | --- |
 | `runtime/desktop_mcp.py` | MCP 服务，10 个桌面工具（截图、鼠标、键盘、窗口、状态上报） |
-| `runtime/overlay_state.py` | 悬浮条状态服务，两个 HTTP 端点 + token 鉴权 |
+| `runtime/overlay_state.py` | 悬浮条状态服务，两个 HTTP 端点 + token 鉴权 + 启动自检 |
 | `runtime/selftest_desktop.py` | 桌面 MCP 端到端自测 |
 | `runtime/selftest_overlay.py` | 悬浮条状态服务端到端自测 |
-| `companion/WorkBuddyOverlay.cs` | 置顶悬浮条 WinForms 源码（由原版 `VoicePilotOverlay.cs` 改路径与标题） |
-| `companion/build-overlay.ps1` | 用系统自带 csc 编译悬浮条 |
+| `companion/WorkBuddyOverlay.cs` | 置顶悬浮条 WinForms 源码（由原版 `VoicePilotOverlay.cs` 改路径与文案） |
+| `companion/build-overlay.ps1` | 用系统自带编译器编译悬浮条 |
 | `companion/whale-logo.png` | 悬浮条图标 |
 | `mcp.json` | MCP 配置片段，合并进 `~/.workbuddy/mcp.json` |
 | `hooks/hooks.json` | 会话启动时清理 `stop.flag` |
@@ -39,23 +39,23 @@ python selftest_overlay.py
 启动悬浮条：
 
 ```powershell
-$root = "<本仓库绝对路径>"
+$root = "<本目录绝对路径>"
 powershell -ExecutionPolicy Bypass -File "$root\companion\build-overlay.ps1"
 python "$root\runtime\overlay_state.py"
 ```
 
-另开一个窗口：
+另开一个窗口，直接启动即可（不传参数时默认读 `%USERPROFILE%\.workbuddy\desktop-mcp\overlay.json`，与 `overlay_state.py` 的默认输出路径一致）：
 
 ```powershell
-& "$root\companion\WorkBuddyOverlay.exe" "$root\runtime\overlay.json"
+& "$root\companion\WorkBuddyOverlay.exe"
 ```
 
-`overlay_state.py` 首次启动会生成带随机 token 的 `overlay.json`，悬浮条凭它连本地状态服务。
+若 `overlay_state.py` 用了 `--state-dir <目录>`，则把该目录下的 `overlay.json` 完整路径作为第一个参数传给 exe。
 
 ## 安全闸口
 
 - 用户移动鼠标超过 `WBDESK_TAKEOVER_PX`（默认 12 px）立即交还控制权，本次动作不执行
-- 悬浮条点圆环写 `stop.flag`，后续动作暂停
+- 悬浮条圆环保持可点，点一次写 `stop.flag` 拦住后续动作；新会话启动时由 hook 清理
 - 坐标与按键参数越界直接拒绝
 - 不采集麦克风，不常驻监听键鼠，不上传屏幕内容到第三方
 
