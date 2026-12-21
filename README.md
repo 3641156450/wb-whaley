@@ -1,0 +1,64 @@
+# wb-whaley
+
+WorkBuddy 打字控屏版，移植自 [dsh-whaley](https://github.com/liangmianya/dsh-whaley)（MIT）。
+
+保留原版的置顶悬浮条界面与状态协议，换掉 DSH 宿主：语音采集、ASR、常驻监听全部移除，直接用 WorkBuddy 对话框打字下指令，由桌面 MCP 看屏幕、点鼠标、敲键盘，悬浮条同步显示状态并可一键停止。
+
+## 目录
+
+| 路径 | 作用 |
+| --- | --- |
+| `runtime/desktop_mcp.py` | MCP 服务，10 个桌面工具（截图、鼠标、键盘、窗口、状态上报） |
+| `runtime/overlay_state.py` | 悬浮条状态服务，两个 HTTP 端点 + token 鉴权 |
+| `runtime/selftest_desktop.py` | 桌面 MCP 端到端自测 |
+| `runtime/selftest_overlay.py` | 悬浮条状态服务端到端自测 |
+| `companion/WorkBuddyOverlay.cs` | 置顶悬浮条 WinForms 源码（由原版 `VoicePilotOverlay.cs` 改路径与标题） |
+| `companion/build-overlay.ps1` | 用系统自带 csc 编译悬浮条 |
+| `companion/whale-logo.png` | 悬浮条图标 |
+| `mcp.json` | MCP 配置片段，合并进 `~/.workbuddy/mcp.json` |
+| `hooks/hooks.json` | 会话启动时清理 `stop.flag` |
+| `.codebuddy-plugin/plugin.json` | 插件元数据 |
+| `UPSTREAM-LICENSE.txt` | 上游 MIT 许可证 |
+
+## 运行环境
+
+- Windows x64，Python 3，Pillow（仅截图转码用，`pip install Pillow`）
+- MCP 配置里的 `args` 需改成 `desktop_mcp.py` 的绝对路径
+
+## 快速开始
+
+```bash
+# 1. 自测（会短暂移动鼠标，全程自动还原）
+cd runtime
+python selftest_desktop.py
+python selftest_overlay.py
+```
+
+把 `mcp.json` 的 `mcpServers` 合并进 `~/.workbuddy/mcp.json`，并把 `./runtime/desktop_mcp.py` 改成实际绝对路径。
+
+启动悬浮条：
+
+```powershell
+$root = "<本仓库绝对路径>"
+powershell -ExecutionPolicy Bypass -File "$root\companion\build-overlay.ps1"
+python "$root\runtime\overlay_state.py"
+```
+
+另开一个窗口：
+
+```powershell
+& "$root\companion\WorkBuddyOverlay.exe" "$root\runtime\overlay.json"
+```
+
+`overlay_state.py` 首次启动会生成带随机 token 的 `overlay.json`，悬浮条凭它连本地状态服务。
+
+## 安全闸口
+
+- 用户移动鼠标超过 `WBDESK_TAKEOVER_PX`（默认 12 px）立即交还控制权，本次动作不执行
+- 悬浮条点圆环写 `stop.flag`，后续动作暂停
+- 坐标与按键参数越界直接拒绝
+- 不采集麦克风，不常驻监听键鼠，不上传屏幕内容到第三方
+
+## 许可证
+
+MIT，沿用上游许可证（见 `UPSTREAM-LICENSE.txt`）。

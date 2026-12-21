@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os; p=os.path.join(os.path.expanduser('~'),'.workbuddy','desktop-mcp','stop.flag'); os.path.exists(p) and os.remove(p)\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

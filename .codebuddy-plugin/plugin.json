@@ -1,0 +1,7 @@
+{
+  "name": "workbuddy-desktop-cua",
+  "description": "打字控屏（移植自 dsh-whaley）：给 WorkBuddy 加上看屏幕、点鼠标、敲键盘与置顶状态悬浮条，无语音、无常驻监听。",
+  "version": "1.0.0",
+  "author": { "name": "WorkBuddy local" },
+  "license": "MIT"
+}

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "workbuddy-desktop": {
+      "command": "python",
+      "args": ["./runtime/desktop_mcp.py"],
+      "env": {
+        "WBDESK_LOG_LEVEL": "INFO",
+        "WBDESK_TAKEOVER_PX": "12",
+        "WBDESK_MAX_SHOT_WIDTH": "1280"
+      }
+    }
+  }
+}
