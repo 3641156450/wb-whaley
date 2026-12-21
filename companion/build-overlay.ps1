@@ -17,5 +17,11 @@ if (-not (Test-Path -LiteralPath $csc)) {
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll $source
 if ($LASTEXITCODE -ne 0) { throw "csc failed with exit code $LASTEXITCODE" }
 
-Copy-Item -LiteralPath (Join-Path $sourceDir 'whale-logo.png') -Destination (Join-Path (Split-Path -Parent $OutputPath) 'whale-logo.png') -Force
+$logoSource = Join-Path $sourceDir 'whale-logo.png'
+$logoTarget = Join-Path (Split-Path -Parent $OutputPath) 'whale-logo.png'
+if ([string]::Equals($logoSource, $logoTarget, [StringComparison]::OrdinalIgnoreCase)) {
+    Write-Host "Logo already beside output: $logoTarget"
+} else {
+    Copy-Item -LiteralPath $logoSource -Destination $logoTarget -Force
+}
 Write-Host "Built $OutputPath"
