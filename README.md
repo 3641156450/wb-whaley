@@ -2,7 +2,7 @@
 
 WorkBuddy 打字控屏版，移植自 [dsh-whaley](https://github.com/liangmianya/dsh-whaley)（MIT）。
 
-保留原版的置顶悬浮条界面与状态协议，换掉 DSH 宿主：语音采集、ASR、常驻监听全部移除，直接用 WorkBuddy 对话框打字下指令，由桌面 MCP 看屏幕、点鼠标、敲键盘，悬浮条同步显示状态并可一键停止。
+保留原版的置顶悬浮条界面与状态协议，换掉 DSH 宿主：语音采集、ASR、常驻监听全部移除，改成在悬浮条里直接打字、回车送到 WorkBuddy 对话框，由桌面 MCP 看屏幕、点鼠标、敲键盘，悬浮条同步显示状态并可一键停止。悬浮条可拖动，右键可归位或退出。
 
 ## 目录
 
@@ -12,7 +12,7 @@ WorkBuddy 打字控屏版，移植自 [dsh-whaley](https://github.com/liangmiany
 | `runtime/overlay_state.py` | 悬浮条状态服务，两个 HTTP 端点 + token 鉴权 + 启动自检 |
 | `runtime/selftest_desktop.py` | 桌面 MCP 端到端自测 |
 | `runtime/selftest_overlay.py` | 悬浮条状态服务端到端自测 |
-| `companion/WorkBuddyOverlay.cs` | 置顶悬浮条 WinForms 源码（由原版 `VoicePilotOverlay.cs` 改路径与文案） |
+| `companion/WorkBuddyOverlay.cs` | 置顶悬浮条 WinForms 源码（常驻打字框、拖动、右键菜单，由原版 `VoicePilotOverlay.cs` 改造） |
 | `companion/build-overlay.ps1` | 用系统自带编译器编译悬浮条 |
 | `companion/whale-logo.png` | 悬浮条图标 |
 | `mcp.json` | MCP 配置片段，合并进 `~/.workbuddy/mcp.json` |
@@ -54,6 +54,10 @@ cd "<本目录绝对路径>"
 ```
 
 若 `overlay_state.py` 用了 `--state-dir <目录>`，则把该目录下的 `overlay.json` 完整路径作为第一个参数传给 exe。
+
+## 打字输入
+
+悬浮条中间是常驻输入框，点一下打字、回车后自动粘贴进 WorkBuddy 对话框并发送，同时留一份到 `%USERPROFILE%\.workbuddy\desktop-mcp\pending_prompt.txt`，找不到窗口也不会丢指令。拖动鲸鱼图标或状态行可移动位置，右键菜单可「归位」或「退出」。
 
 ## 安全闸口
 
