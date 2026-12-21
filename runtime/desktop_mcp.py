@@ -8,7 +8,7 @@ WorkBuddy 桌面操控 MCP 服务（打字控屏版，无语音、零第三方�
 
 依赖：Python 3.8+ 与 Pillow（本机已有；没有就 pip install Pillow）
 启动：python desktop_mcp.py
-配置：全部走环境变量，见 config.py 同目录说明或文件头 WBDESK_*
+配置：全部走环境变量（WBDESK_STATE_DIR / WBDESK_STOP_FLAG / WBDESK_TAKEOVER_PX / WBDESK_MAX_SHOT_WIDTH 等）
 
 退出码：0 正常结束 / 2 配置或环境错误 / 3 未捕获异常
 """
@@ -475,7 +475,11 @@ def tool_scroll(args):
     if amount == 0 or abs(amount) > 30:
         raise ValueError("amount 为滚轮格数，范围 -30..30 且非 0")
     if "x" in args and "y" in args:
-        move_absolute(int(args["x"]), int(args["y"]))
+        sx, sy = int(args["x"]), int(args["y"])
+        w, h = screen_size()
+        if not (0 <= sx < w and 0 <= sy < h):
+            raise ValueError("坐标超出屏幕 %dx%d" % (w, h))
+        move_absolute(sx, sy)
         time.sleep(ACTION_DELAY)
     notches = abs(amount)
     direction = WHEEL_DELTA if amount > 0 else -WHEEL_DELTA
@@ -647,6 +651,8 @@ def handle(msg):
             gate = check_gates()
             if gate:
                 log("INFO", "闸口拦截 %s: %s" % (name, gate))
+                if gate.startswith("stopped:"):
+                    sync_overlay({"statusLabel": "已停止", "turnStatus": "done", "canInterrupt": False})
                 return rpc_result(rid, {"content": [{"type": "text", "text": gate}], "isError": False})
         if name in ACTION_TOOLS:
             sync_overlay({"statusLabel": "正在执行 %s" % name, "turnStatus": "running", "canInterrupt": True})
@@ -654,12 +660,13 @@ def handle(msg):
             log("DEBUG", "执行 %s %s" % (name, {k: v for k, v in args.items() if k != "text"}))
             res = HANDLERS[name](args)
             if name in ACTION_TOOLS:
-                sync_overlay({"statusLabel": "就绪", "turnStatus": "done", "canInterrupt": False})
+                # 动作之间让停止圆环保持可点，点一次写 stop.flag 拦住下一轮动作
+                sync_overlay({"statusLabel": "就绪", "turnStatus": "waiting", "canInterrupt": True, "text": ""})
             return rpc_result(rid, res)
         except Exception as e:
             log("ERROR", "%s 失败: %s" % (name, e))
             if name in ACTION_TOOLS:
-                sync_overlay({"statusLabel": "%s 失败" % name, "turnStatus": "done", "canInterrupt": False})
+                sync_overlay({"statusLabel": "%s 失败" % name, "turnStatus": "waiting", "canInterrupt": True})
             return rpc_result(rid, {"content": [{"type": "text", "text": "%s 失败: %s" % (name, e)}], "isError": True})
     return rpc_error(rid, -32601, "不支持的方法: %s" % method)
 
