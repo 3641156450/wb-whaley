@@ -28,6 +28,11 @@ def request(base, path, token=None, body=None):
 
 
 def main():
+    for name in ("overlay.json", "state.json", "stop.flag", "answer.json"):
+        try:
+            os.remove(os.path.join(STATE, name))
+        except OSError:
+            pass
     proc = subprocess.Popen([sys.executable, SERVER, "--port", "0", "--state-dir", STATE],
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, encoding="utf-8")
@@ -64,7 +69,9 @@ def main():
 
         code, r = request(base, "/api/voice-pilot/overlay/action", token, {"action": "interrupt"})
         assert code == 200 and os.path.exists(os.path.join(STATE, "stop.flag")), r
-        print("interrupt action OK (stop.flag written)")
+        code, st = request(base, "/api/voice-pilot/overlay/state", token)
+        assert st["statusLabel"] == "已请求停止" and st["canInterrupt"] is False and st["turnStatus"] == "done", st
+        print("interrupt action OK (stop.flag written, overlay state synced)")
         os.remove(os.path.join(STATE, "stop.flag"))
 
         code, r = request(base, "/api/voice-pilot/overlay/action", token,
