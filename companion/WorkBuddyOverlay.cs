@@ -27,7 +27,7 @@ namespace VoicePilotOverlay
         [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] public static extern uint GetCurrentThreadId();
+        [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     }
 
@@ -902,6 +902,29 @@ namespace VoicePilotOverlay
             return Native.GetForegroundWindow() == hWnd;
         }
 
+        private void ResetOverlayState()
+        {
+            string url, tok;
+            lock (gate) { url = baseUrl; tok = token; }
+            if (string.IsNullOrEmpty(url)) return;
+            ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                try
+                {
+                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url + "/api/voice-pilot/overlay/update");
+                    request.Method = "POST";
+                    request.ContentType = "application/json; charset=utf-8";
+                    request.Headers["X-Voice-Pilot-Token"] = tok;
+                    request.Timeout = 3000;
+                    byte[] data = Encoding.UTF8.GetBytes("{\"statusLabel\":\"待机\",\"turnStatus\":\"waiting\",\"canInterrupt\":true}");
+                    request.ContentLength = data.Length;
+                    using (Stream s = request.GetRequestStream()) s.Write(data, 0, data.Length);
+                    using (HttpWebResponse resp = (HttpWebResponse)request.GetResponse()) { }
+                }
+                catch { }
+            });
+        }
+
         private void SubmitCommand()
         {
             string cmd = commandBox.Text == CommandHint ? "" : commandBox.Text.Trim();
@@ -912,12 +935,21 @@ namespace VoicePilotOverlay
             {
                 Directory.CreateDirectory(stateDir);
                 File.WriteAllText(Path.Combine(stateDir, "pending_prompt.txt"), cmd, new UTF8Encoding(false));
+                string stopFlag = Path.Combine(stateDir, "stop.flag");
+                if (File.Exists(stopFlag)) File.Delete(stopFlag);
             }
             catch { }
+            ResetOverlayState();
 
-            IntPtr target = FindWorkBuddyWindow();
+            bool activated = false;
+            try
+            {
+                IntPtr target = FindWorkBuddyWindow();
+                if (target != IntPtr.Zero) activated = ActivateWindow(target);
+            }
+            catch { }
             bool sent = false;
-            if (target != IntPtr.Zero && ActivateWindow(target))
+            if (activated)
             {
                 try
                 {
