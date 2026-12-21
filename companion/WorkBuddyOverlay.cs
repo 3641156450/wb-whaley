@@ -901,9 +901,9 @@ namespace VoicePilotOverlay
             {
                 live = active || connecting;
                 partialActive = partialText.Length > 0;
-                label = statusLabel.Length > 0 ? statusLabel : (connecting ? "正在连接" : "正在聆听");
+                label = statusLabel.Length > 0 ? statusLabel : (connecting ? "正在连接" : "执行中");
                 body = partialActive ? partialText : text;
-                if (body.Length == 0) body = live ? "说吧，我在听…" : "";
+                if (body.Length == 0) body = live ? "等待指令…" : "";
                 status = turnStatus;
             }
 
@@ -920,7 +920,7 @@ namespace VoicePilotOverlay
             int y0 = TopGap;
             DrawWhale(g, 25, y0 + 21);
             using (SolidBrush titleBrush = new SolidBrush(partialActive ? Color.FromArgb(45, 112, 224) : Color.FromArgb(113, 127, 148)))
-            using (SolidBrush bodyBrush = new SolidBrush(body == "说吧，我在听…" ? Color.FromArgb(140, 152, 170) : Color.FromArgb(25, 37, 57)))
+            using (SolidBrush bodyBrush = new SolidBrush(body == "等待指令…" ? Color.FromArgb(140, 152, 170) : Color.FromArgb(25, 37, 57)))
             {
                 g.DrawString(label, statusFont, titleBrush, 94, y0 + 15);
                 int tick = Environment.TickCount;
